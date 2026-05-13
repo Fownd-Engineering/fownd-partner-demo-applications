@@ -1,0 +1,396 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Clinical Scribe - Fownd Demo</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    .fade-in { animation: fadeIn 0.3s ease-in; }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+    .pulse-recording { animation: pulse 1.5s infinite; }
+    @keyframes pulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.5); } 50% { box-shadow: 0 0 0 12px rgba(239, 68, 68, 0); } }
+    .spinner { border: 3px solid #e5e7eb; border-top-color: #3b82f6; border-radius: 50%; width: 20px; height: 20px; animation: spin 0.6s linear infinite; display: inline-block; vertical-align: middle; margin-right: 8px; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+  </style>
+</head>
+<body class="bg-gray-50 min-h-screen">
+  <!-- Header -->
+  <header class="bg-white border-b border-gray-200 shadow-sm">
+    <div class="max-w-6xl mx-auto px-6 py-4 flex items-center justify-between">
+      <div>
+        <h1 class="text-2xl font-bold text-gray-900">Clinical Scribe</h1>
+        <p class="text-sm text-gray-500 mt-0.5">Doctor consultation note-taker powered by Fownd APIs</p>
+      </div>
+      <div id="connectionStatus" class="flex items-center gap-2 text-sm text-gray-400">
+        <span class="w-2.5 h-2.5 rounded-full bg-gray-300"></span> Idle
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-6xl mx-auto px-6 py-8">
+    <!-- Recording Section -->
+    <section class="bg-white rounded-xl shadow-sm border border-gray-200 p-6 mb-6">
+      <h2 class="text-lg font-semibold text-gray-800 mb-4">Live Transcription</h2>
+      <div class="flex items-center gap-4 mb-4">
+        <button id="btnRecord" onclick="toggleRecording()"
+          class="px-6 py-2.5 bg-red-500 hover:bg-red-600 text-white font-medium rounded-lg transition-colors flex items-center gap-2">
+          <svg id="iconMic" class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+              d="M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4M12 15a3 3 0 003-3V5a3 3 0 00-6 0v7a3 3 0 003 3z" />
+          </svg>
+          <span id="btnRecordText">Start Recording</span>
+        </button>
+        <span id="recordingTimer" class="text-sm text-gray-400 hidden">00:00</span>
+      </div>
+      <textarea id="transcript" rows="10" placeholder="Transcript will appear here as you speak..."
+        class="w-full border border-gray-300 rounded-lg p-4 text-sm font-mono text-gray-700 resize-y focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none"></textarea>
+      <p class="text-xs text-gray-400 mt-2">You can also paste or type a transcript manually.</p>
+    </section>
+
+    <!-- Actions -->
+    <section class="flex flex-wrap gap-4 mb-6">
+      <button id="btnSummary" onclick="generateSummary()" disabled
+        class="px-6 py-2.5 bg-blue-600 hover:bg-blue-700 disabled:bg-gray-300 disabled:cursor-not-allowed text-white font-medium rounded-lg transition-colors">
+        Generate Summary
+      </button>
+      <button id="btnAssessment" onclick="runAssessment()" disabled
+        class="px-6 py-2.5 bg-emerald-600 hover:bg-emerald-700 disabled:bg-gray-300 disabled:cursor-not-allowed text-white font-medium rounded-lg transition-colors">
+        Run Assessment
+      </button>
+    </section>
+
+    <!-- Error banner -->
+    <div id="errorBanner" class="hidden mb-6 p-4 bg-red-50 border border-red-200 rounded-lg text-red-700 text-sm"></div>
+
+    <!-- Results -->
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <!-- Summary Card -->
+      <section id="summaryCard" class="hidden fade-in">
+        <div class="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
+          <div class="bg-blue-50 border-b border-blue-100 px-6 py-3">
+            <h3 class="font-semibold text-blue-800">Medical Summary</h3>
+          </div>
+          <div id="summaryContent" class="p-6 text-sm text-gray-700 whitespace-pre-wrap"></div>
+        </div>
+      </section>
+
+      <!-- Assessment Card -->
+      <section id="assessmentCard" class="hidden fade-in">
+        <div class="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
+          <div class="bg-emerald-50 border-b border-emerald-100 px-6 py-3">
+            <h3 class="font-semibold text-emerald-800">Clinical Assessment</h3>
+          </div>
+          <div id="assessmentContent" class="p-6 text-sm text-gray-700 whitespace-pre-wrap"></div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <script>
+    // ---- State ----
+    let isRecording = false;
+    let mediaRecorder = null;
+    let audioContext = null;
+    let ws = null;
+    let timerInterval = null;
+    let recordingSeconds = 0;
+    let finalizedText = "";
+    let currentPartial = "";
+    let previousPartialLength = 0;
+    // ---- DOM refs ----
+    const btnRecord = document.getElementById("btnRecord");
+    const btnRecordText = document.getElementById("btnRecordText");
+    const btnSummary = document.getElementById("btnSummary");
+    const btnAssessment = document.getElementById("btnAssessment");
+    const transcriptEl = document.getElementById("transcript");
+    const connectionStatus = document.getElementById("connectionStatus");
+    const recordingTimer = document.getElementById("recordingTimer");
+    const errorBanner = document.getElementById("errorBanner");
+
+    // Enable action buttons when transcript has content
+    transcriptEl.addEventListener("input", updateActionButtons);
+
+    function updateActionButtons() {
+      const hasText = transcriptEl.value.trim().length > 0;
+      btnSummary.disabled = !hasText;
+      btnAssessment.disabled = !hasText;
+    }
+
+    // ---- Recording ----
+    async function toggleRecording() {
+      if (isRecording) {
+        stopRecording();
+      } else {
+        await startRecording();
+      }
+    }
+
+    async function startRecording() {
+      hideError();
+      finalizedText = transcriptEl.value;
+      if (finalizedText && !finalizedText.endsWith(" ")) {
+        finalizedText += " ";
+      }
+      currentPartial = "";
+      previousPartialLength = 0;
+
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+
+        // Connect WebSocket to our server-side proxy (API key stays on server)
+        const wsProto = location.protocol === "https:" ? "wss:" : "ws:";
+        ws = new WebSocket(`${wsProto}//${location.host}/ws/transcribe`);
+
+        ws.onopen = () => {
+          setConnectionStatus("connected", "Connected");
+        };
+
+        ws.onmessage = (event) => {
+          try {
+            const data = JSON.parse(event.data);
+            if (data.status === "connected") {
+              // Send start message required by the transcription API
+              ws.send(JSON.stringify({
+                action: "start",
+                sessionId: "clinical-scribe-" + Date.now(),
+                languageCode: "en-US",
+                sampleRate: 16000,
+              }));
+              return;
+            }
+            if (data.text || data.transcript) {
+              const text = data.text || data.transcript;
+              // Strip old partial from end, preserving any user edits before it
+              const base = transcriptEl.value.substring(0, transcriptEl.value.length - previousPartialLength);
+              if (data.isFinal) {
+                finalizedText = base + text + " ";
+                currentPartial = "";
+                transcriptEl.value = finalizedText;
+                previousPartialLength = 0;
+              } else {
+                currentPartial = text;
+                transcriptEl.value = base + text;
+                previousPartialLength = text.length;
+              }
+              transcriptEl.scrollTop = transcriptEl.scrollHeight;
+              updateActionButtons();
+            } else if (data.error) {
+              showError("Transcription error: " + data.error);
+            }
+          } catch {
+            if (event.data && typeof event.data === "string" && event.data.trim()) {
+              const base = transcriptEl.value.substring(0, transcriptEl.value.length - previousPartialLength);
+              finalizedText = base + event.data + " ";
+              currentPartial = "";
+              previousPartialLength = 0;
+              transcriptEl.value = finalizedText;
+              transcriptEl.scrollTop = transcriptEl.scrollHeight;
+              updateActionButtons();
+            }
+          }
+        };
+
+        ws.onerror = () => {
+          showError("WebSocket connection error. Check API key and network.");
+          setConnectionStatus("error", "Error");
+        };
+
+        ws.onclose = () => {
+          if (isRecording) {
+            setConnectionStatus("disconnected", "Disconnected");
+          }
+        };
+
+        // AudioWorklet for PCM conversion (replaces deprecated ScriptProcessorNode)
+        audioContext = new AudioContext({ sampleRate: 16000 });
+        await audioContext.audioWorklet.addModule("/pcm-processor.js");
+        const source = audioContext.createMediaStreamSource(stream);
+        const workletNode = new AudioWorkletNode(audioContext, "pcm-processor");
+
+        workletNode.port.onmessage = (e) => {
+          if (ws && ws.readyState === WebSocket.OPEN) {
+            ws.send(e.data);
+          }
+        };
+
+        source.connect(workletNode);
+        workletNode.connect(audioContext.destination);
+
+        // UI updates
+        isRecording = true;
+        btnRecord.classList.add("pulse-recording");
+        btnRecordText.textContent = "Stop Recording";
+        recordingTimer.classList.remove("hidden");
+        recordingSeconds = 0;
+        updateTimer();
+        timerInterval = setInterval(() => {
+          recordingSeconds++;
+          updateTimer();
+        }, 1000);
+
+        // Store for cleanup
+        btnRecord._stream = stream;
+        btnRecord._workletNode = workletNode;
+        btnRecord._source = source;
+
+      } catch (err) {
+        if (err.name === "NotAllowedError") {
+          showError("Microphone access denied. Please allow microphone permissions.");
+        } else {
+          showError("Failed to start recording: " + err.message);
+        }
+      }
+    }
+
+    function stopRecording() {
+      isRecording = false;
+
+      // Close WebSocket
+      if (ws) {
+        ws.close();
+        ws = null;
+      }
+
+      // Stop audio
+      if (btnRecord._workletNode) {
+        btnRecord._workletNode.disconnect();
+      }
+      if (btnRecord._source) {
+        btnRecord._source.disconnect();
+      }
+      if (audioContext) {
+        audioContext.close();
+        audioContext = null;
+      }
+      if (btnRecord._stream) {
+        btnRecord._stream.getTracks().forEach((t) => t.stop());
+      }
+
+      // Include any remaining partial text
+      if (currentPartial) {
+        finalizedText += currentPartial + " ";
+        currentPartial = "";
+        transcriptEl.value = finalizedText;
+      }
+
+      // UI
+      btnRecord.classList.remove("pulse-recording");
+      btnRecordText.textContent = "Start Recording";
+      clearInterval(timerInterval);
+      recordingTimer.classList.add("hidden");
+      setConnectionStatus("idle", "Idle");
+    }
+
+    function updateTimer() {
+      const m = String(Math.floor(recordingSeconds / 60)).padStart(2, "0");
+      const s = String(recordingSeconds % 60).padStart(2, "0");
+      recordingTimer.textContent = `${m}:${s}`;
+    }
+
+    function setConnectionStatus(state, label) {
+      const colors = { idle: "bg-gray-300", connected: "bg-green-500", disconnected: "bg-yellow-400", error: "bg-red-500" };
+      const textColors = { idle: "text-gray-400", connected: "text-green-600", disconnected: "text-yellow-600", error: "text-red-600" };
+      connectionStatus.innerHTML = `<span class="w-2.5 h-2.5 rounded-full ${colors[state] || colors.idle}"></span> <span class="${textColors[state] || textColors.idle}">${label}</span>`;
+    }
+
+    // ---- Summary ----
+    async function generateSummary() {
+      const text = transcriptEl.value.trim();
+      if (!text) return;
+
+      hideError();
+      btnSummary.disabled = true;
+      btnSummary.innerHTML = '<span class="spinner"></span> Generating...';
+
+      try {
+        // Create the summary job
+        const res = await fetch("/api/summaries", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ transcript: text }),
+        });
+
+        if (!res.ok) {
+          const errBody = await res.text();
+          throw new Error(`API returned ${res.status}: ${errBody}`);
+        }
+
+        const job = await res.json();
+        const summaryId = job.summary_id;
+        if (!summaryId) throw new Error("No summary_id returned");
+
+        // Poll for completion (client-side, max 60s)
+        const maxAttempts = 30;
+        for (let i = 0; i < maxAttempts; i++) {
+          await new Promise((r) => setTimeout(r, 2000));
+          const pollRes = await fetch(`/api/summaries/${summaryId}`);
+          if (!pollRes.ok) continue;
+          const data = await pollRes.json();
+          if (data.status === "completed") {
+            const card = document.getElementById("summaryCard");
+            const content = document.getElementById("summaryContent");
+            content.textContent = typeof data === "string" ? data : JSON.stringify(data, null, 2);
+            card.classList.remove("hidden");
+            return;
+          }
+          if (data.status === "failed") {
+            throw new Error("Summary generation failed: " + (data.error || "unknown error"));
+          }
+        }
+        throw new Error("Summary generation timed out (60s)");
+      } catch (err) {
+        showError("Summary failed: " + err.message);
+      } finally {
+        btnSummary.disabled = false;
+        btnSummary.textContent = "Generate Summary";
+        updateActionButtons();
+      }
+    }
+
+    // ---- Assessment ----
+    async function runAssessment() {
+      const text = transcriptEl.value.trim();
+      if (!text) return;
+
+      hideError();
+      btnAssessment.disabled = true;
+      btnAssessment.innerHTML = '<span class="spinner"></span> Assessing...';
+
+      try {
+        const res = await fetch("/api/assessments", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ transcript: text }),
+        });
+
+        if (!res.ok) {
+          const errBody = await res.text();
+          throw new Error(`API returned ${res.status}: ${errBody}`);
+        }
+
+        const data = await res.json();
+        const card = document.getElementById("assessmentCard");
+        const content = document.getElementById("assessmentContent");
+        content.textContent = typeof data === "string" ? data : JSON.stringify(data, null, 2);
+        card.classList.remove("hidden");
+      } catch (err) {
+        showError("Assessment failed: " + err.message);
+      } finally {
+        btnAssessment.disabled = false;
+        btnAssessment.textContent = "Run Assessment";
+        updateActionButtons();
+      }
+    }
+
+    // ---- Errors ----
+    function showError(msg) {
+      errorBanner.textContent = msg;
+      errorBanner.classList.remove("hidden");
+    }
+    function hideError() {
+      errorBanner.classList.add("hidden");
+    }
+  </script>
+</body>
+</html>

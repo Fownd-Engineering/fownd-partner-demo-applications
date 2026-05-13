@@ -1,0 +1,16 @@
+services:
+  clinical-scribe:
+    build: ./clinical-scribe
+    ports:
+      - "3001:3001"
+    environment:
+      - FOWND_API_KEY=${FOWND_API_KEY}
+      - FOWND_API_URL=${FOWND_API_URL:-https://api.staging-notation.fownd.care}
+
+  audio-file-streamer:
+    build: ./audio-file-streamer
+    ports:
+      - "3003:3003"
+    environment:
+      - FOWND_API_KEY=${FOWND_API_KEY}
+      - FOWND_API_URL=${FOWND_API_URL:-https://api.staging-notation.fownd.care}

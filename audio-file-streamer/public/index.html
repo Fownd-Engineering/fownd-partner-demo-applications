@@ -1,0 +1,740 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Audio File Streamer - Fownd Demo</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    .fade-in { animation: fadeIn 0.3s ease-in; }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+    .spinner { border: 3px solid #e5e7eb; border-top-color: #3b82f6; border-radius: 50%; width: 20px; height: 20px; animation: spin 0.6s linear infinite; display: inline-block; vertical-align: middle; margin-right: 8px; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .drop-zone-active { border-color: #3b82f6 !important; background-color: #eff6ff !important; }
+  </style>
+</head>
+<body class="bg-gray-50 min-h-screen">
+
+  <!-- Loading screen -->
+  <div id="loadingScreen" class="min-h-screen flex items-center justify-center">
+    <div class="text-center">
+      <div class="spinner mx-auto mb-4" style="width:32px;height:32px;border-width:4px;"></div>
+      <p class="text-gray-500">Loading...</p>
+    </div>
+  </div>
+
+  <!-- Main app -->
+  <div id="appMain" class="hidden">
+    <!-- Header -->
+    <header class="bg-white border-b border-gray-200 shadow-sm">
+      <div class="max-w-4xl mx-auto px-6 py-4 flex items-center justify-between">
+        <div>
+          <h1 class="text-2xl font-bold text-gray-900">Audio File Streamer</h1>
+          <p class="text-sm text-gray-500 mt-0.5">Upload audio files and stream to Fownd transcription API</p>
+        </div>
+        <div id="connectionStatus" class="flex items-center gap-2 text-sm text-gray-400">
+          <span class="w-2.5 h-2.5 rounded-full bg-gray-300"></span> Idle
+        </div>
+      </div>
+    </header>
+
+    <main class="max-w-4xl mx-auto px-6 py-8">
+      <!-- File Upload Section -->
+      <section class="bg-white rounded-xl shadow-sm border border-gray-200 p-6 mb-6">
+        <h2 class="text-lg font-semibold text-gray-800 mb-4">Upload Audio File</h2>
+
+        <div id="dropZone"
+          class="border-2 border-dashed border-gray-300 rounded-lg p-10 text-center cursor-pointer hover:border-gray-400 transition-colors">
+          <svg class="w-10 h-10 mx-auto mb-3 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+              d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
+          </svg>
+          <p class="text-gray-600 font-medium">Drag and drop an audio file here</p>
+          <p class="text-sm text-gray-400 mt-1">or click to browse</p>
+          <p class="text-xs text-gray-400 mt-2">Supports MP3, WAV, OGG, FLAC, WebM, M4A</p>
+          <input id="fileInput" type="file" accept=".mp3,.wav,.ogg,.flac,.webm,.m4a,audio/*" class="hidden" />
+        </div>
+
+        <!-- Selected file info -->
+        <div id="fileInfo" class="hidden mt-4 p-4 bg-gray-50 rounded-lg flex items-center justify-between">
+          <div>
+            <p id="fileName" class="text-sm font-medium text-gray-700"></p>
+            <p id="fileDetails" class="text-xs text-gray-400 mt-0.5"></p>
+          </div>
+          <button onclick="clearFile()" class="text-sm text-red-500 hover:text-red-700">Remove</button>
+        </div>
+      </section>
+
+      <!-- Streaming Controls -->
+      <section class="bg-white rounded-xl shadow-sm border border-gray-200 p-6 mb-6">
+        <h2 class="text-lg font-semibold text-gray-800 mb-4">Stream to API</h2>
+
+        <div class="flex items-center gap-4 mb-4">
+          <button id="btnStream" onclick="startStreaming()" disabled
+            class="px-6 py-2.5 bg-blue-600 hover:bg-blue-700 disabled:bg-gray-300 disabled:cursor-not-allowed text-white font-medium rounded-lg transition-colors flex items-center gap-2">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z" />
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+            </svg>
+            Stream to API
+          </button>
+          <button id="btnStop" onclick="stopStreaming()" disabled
+            class="px-6 py-2.5 bg-red-500 hover:bg-red-600 disabled:bg-gray-300 disabled:cursor-not-allowed text-white font-medium rounded-lg transition-colors">
+            Stop
+          </button>
+          <div class="flex items-center gap-2 ml-auto">
+            <label for="chunkDelay" class="text-sm text-gray-500">Chunk delay (ms):</label>
+            <input id="chunkDelay" type="number" value="256" min="0" max="1000" step="10"
+              class="w-20 border border-gray-300 rounded px-2 py-1 text-sm text-gray-700 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none" />
+          </div>
+        </div>
+
+        <!-- Progress Bar -->
+        <div id="progressSection" class="hidden">
+          <div class="flex justify-between text-sm text-gray-500 mb-1">
+            <span id="progressLabel">0 / 0 chunks</span>
+            <span id="progressPercent">0%</span>
+          </div>
+          <div class="w-full bg-gray-200 rounded-full h-3">
+            <div id="progressBar" class="bg-blue-600 h-3 rounded-full transition-all duration-150" style="width: 0%"></div>
+          </div>
+          <p id="progressStatus" class="text-xs text-gray-400 mt-2"></p>
+        </div>
+      </section>
+
+      <!-- Error banner -->
+      <div id="errorBanner" class="hidden mb-6 p-4 bg-red-50 border border-red-200 rounded-lg text-red-700 text-sm"></div>
+
+      <!-- Transcript Display -->
+      <section id="transcriptSection" class="hidden fade-in">
+        <div class="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
+          <div class="bg-blue-50 border-b border-blue-100 px-6 py-3 flex items-center justify-between">
+            <h3 class="font-semibold text-blue-800">Transcription</h3>
+            <button onclick="copyTranscript()" class="text-xs text-blue-600 hover:text-blue-800">Copy to clipboard</button>
+          </div>
+          <div id="transcriptContent" class="p-6 text-sm text-gray-700 whitespace-pre-wrap font-mono min-h-[120px] max-h-[400px] overflow-y-auto"></div>
+        </div>
+      </section>
+
+      <!-- Live Accuracy Comparison -->
+      <section class="mt-6">
+        <div class="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
+          <div class="bg-purple-50 border-b border-purple-100 px-6 py-3">
+            <h3 class="font-semibold text-purple-800">Live Accuracy Comparison</h3>
+            <p class="text-xs text-purple-500 mt-0.5">Load a reference transcript before streaming to see live WER scores</p>
+          </div>
+          <div class="p-6">
+            <div class="mb-4">
+              <label class="block text-sm font-medium text-gray-700 mb-1">Reference Transcript</label>
+              <div class="flex gap-2 mb-2">
+                <input id="refFileInput" type="file" accept=".txt,.srt,.vtt" class="hidden" />
+                <button onclick="document.getElementById('refFileInput').click()" class="px-3 py-1.5 text-sm bg-gray-100 hover:bg-gray-200 rounded border border-gray-300 transition-colors">Load from file</button>
+                <button onclick="clearReference()" class="px-3 py-1.5 text-sm text-red-500 hover:text-red-700">Clear</button>
+              </div>
+              <textarea id="referenceTranscript" rows="4" placeholder="Paste reference transcript here or load from a .txt file. Load before streaming starts."
+                class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm font-mono text-gray-700 focus:ring-2 focus:ring-purple-500 focus:border-purple-500 outline-none resize-y"></textarea>
+            </div>
+
+            <!-- Live Score Panel -->
+            <div id="comparisonResults" class="hidden">
+              <div class="grid grid-cols-2 md:grid-cols-5 gap-4 mb-4">
+                <div class="bg-gray-50 rounded-lg p-4 text-center">
+                  <div id="metricWER" class="text-2xl font-bold text-gray-900">--</div>
+                  <div class="text-xs text-gray-500 mt-1">Word Error Rate</div>
+                </div>
+                <div class="bg-gray-50 rounded-lg p-4 text-center">
+                  <div id="metricAccuracy" class="text-2xl font-bold text-green-600">--</div>
+                  <div class="text-xs text-gray-500 mt-1">Word Accuracy</div>
+                </div>
+                <div class="bg-gray-50 rounded-lg p-4 text-center">
+                  <div id="metricCoverage" class="text-2xl font-bold text-blue-600">--</div>
+                  <div class="text-xs text-gray-500 mt-1">Coverage</div>
+                </div>
+                <div class="bg-gray-50 rounded-lg p-4 text-center">
+                  <div id="metricSubs" class="text-2xl font-bold text-yellow-600">--</div>
+                  <div class="text-xs text-gray-500 mt-1">Substitutions</div>
+                </div>
+                <div class="bg-gray-50 rounded-lg p-4 text-center">
+                  <div id="metricInsDel" class="text-2xl font-bold text-red-600">--</div>
+                  <div class="text-xs text-gray-500 mt-1">Ins / Del</div>
+                </div>
+              </div>
+              <details class="border border-gray-200 rounded-lg">
+                <summary class="px-4 py-2 cursor-pointer text-sm font-medium text-gray-700 hover:bg-gray-50">Show word-level diff</summary>
+                <div id="diffOutput" class="p-4 text-sm font-mono whitespace-pre-wrap max-h-[400px] overflow-y-auto"></div>
+              </details>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script>
+    // ---- State ----
+    let audioFile = null;
+    let decodedBuffer = null;
+    let ws = null;
+    let isStreaming = false;
+    let streamCancelled = false;
+    let lastFinalResultTime = 0;
+
+    // ---- DOM refs ----
+    const loadingScreen = document.getElementById("loadingScreen");
+    const appMain = document.getElementById("appMain");
+    const dropZone = document.getElementById("dropZone");
+    const fileInput = document.getElementById("fileInput");
+    const fileInfo = document.getElementById("fileInfo");
+    const fileName = document.getElementById("fileName");
+    const fileDetails = document.getElementById("fileDetails");
+    const btnStream = document.getElementById("btnStream");
+    const btnStop = document.getElementById("btnStop");
+    const chunkDelay = document.getElementById("chunkDelay");
+    const progressSection = document.getElementById("progressSection");
+    const progressLabel = document.getElementById("progressLabel");
+    const progressPercent = document.getElementById("progressPercent");
+    const progressBar = document.getElementById("progressBar");
+    const progressStatus = document.getElementById("progressStatus");
+    const connectionStatus = document.getElementById("connectionStatus");
+    const errorBanner = document.getElementById("errorBanner");
+    const transcriptSection = document.getElementById("transcriptSection");
+    const transcriptContent = document.getElementById("transcriptContent");
+
+    // ---- Init ----
+    function init() {
+      showApp();
+    }
+
+    function showApp() {
+      loadingScreen.classList.add("hidden");
+      appMain.classList.remove("hidden");
+    }
+
+    // ---- File Upload ----
+    dropZone.addEventListener("click", () => fileInput.click());
+
+    dropZone.addEventListener("dragover", (e) => {
+      e.preventDefault();
+      dropZone.classList.add("drop-zone-active");
+    });
+
+    dropZone.addEventListener("dragleave", () => {
+      dropZone.classList.remove("drop-zone-active");
+    });
+
+    dropZone.addEventListener("drop", (e) => {
+      e.preventDefault();
+      dropZone.classList.remove("drop-zone-active");
+      if (e.dataTransfer.files.length > 0) {
+        handleFile(e.dataTransfer.files[0]);
+      }
+    });
+
+    fileInput.addEventListener("change", () => {
+      if (fileInput.files.length > 0) {
+        handleFile(fileInput.files[0]);
+      }
+    });
+
+    async function handleFile(file) {
+      hideError();
+      audioFile = file;
+      decodedBuffer = null;
+
+      fileName.textContent = file.name;
+      fileDetails.textContent = formatSize(file.size) + " - Decoding...";
+      fileInfo.classList.remove("hidden");
+      btnStream.disabled = true;
+
+      try {
+        const arrayBuffer = await file.arrayBuffer();
+        // Decode at 16kHz mono using OfflineAudioContext
+        const tmpCtx = new AudioContext();
+        const audioBuf = await tmpCtx.decodeAudioData(arrayBuffer);
+        tmpCtx.close();
+
+        const offlineCtx = new OfflineAudioContext(1, Math.ceil(audioBuf.duration * 16000), 16000);
+        const source = offlineCtx.createBufferSource();
+        source.buffer = audioBuf;
+        source.connect(offlineCtx.destination);
+        source.start();
+        decodedBuffer = await offlineCtx.startRendering();
+
+        const duration = decodedBuffer.duration;
+        const minutes = Math.floor(duration / 60);
+        const seconds = Math.floor(duration % 60);
+        fileDetails.textContent = `${formatSize(file.size)} - ${minutes}:${String(seconds).padStart(2, "0")} - 16kHz mono - Ready`;
+        btnStream.disabled = false;
+      } catch (err) {
+        fileDetails.textContent = "Failed to decode: " + err.message;
+        showError("Could not decode audio file. Make sure it is a valid audio format.");
+      }
+    }
+
+    function clearFile() {
+      audioFile = null;
+      decodedBuffer = null;
+      fileInput.value = "";
+      fileInfo.classList.add("hidden");
+      btnStream.disabled = true;
+    }
+
+    function formatSize(bytes) {
+      if (bytes < 1024) return bytes + " B";
+      if (bytes < 1048576) return (bytes / 1024).toFixed(1) + " KB";
+      return (bytes / 1048576).toFixed(1) + " MB";
+    }
+
+    // ---- Streaming ----
+    // Reconnection state
+    let streamState = null;     // { float32, chunkSize, totalChunks, currentChunk, delay, resolve }
+    let reconnectAttempts = 0;
+    const MAX_RECONNECT_ATTEMPTS = 5;
+    const RECONNECT_BASE_DELAY = 2000;
+
+    async function startStreaming() {
+      if (!decodedBuffer || isStreaming) return;
+      hideError();
+      isStreaming = true;
+      streamCancelled = false;
+      reconnectAttempts = 0;
+
+      btnStream.disabled = true;
+      btnStop.disabled = false;
+      transcriptContent.textContent = "";
+      transcriptSection.classList.remove("hidden");
+      progressSection.classList.remove("hidden");
+      initLiveComparison();
+
+      const float32 = decodedBuffer.getChannelData(0);
+      const chunkSize = 4096;
+      const totalChunks = Math.ceil(float32.length / chunkSize);
+      const delay = parseInt(chunkDelay.value) || 50;
+
+      streamState = { float32, chunkSize, totalChunks, currentChunk: 0, delay, sessionId: "audio-file-streamer-" + Date.now() };
+      updateProgress(0, totalChunks, "Connecting...");
+
+      connectAndStream();
+    }
+
+    function connectAndStream() {
+      if (streamCancelled || !streamState) return;
+
+      const wsProto = location.protocol === "https:" ? "wss:" : "ws:";
+      ws = new WebSocket(`${wsProto}//${location.host}/ws/transcribe`);
+
+      ws.onmessage = (event) => {
+        try {
+          const data = JSON.parse(event.data);
+          if (data.status === "connected") {
+            setConnectionStatus("connected", reconnectAttempts > 0 ? "Reconnected" : "Connected");
+            reconnectAttempts = 0;
+            // Send start message
+            ws.send(JSON.stringify({
+              action: "start",
+              sessionId: streamState.sessionId,
+              languageCode: "en-US",
+              sampleRate: 16000,
+            }));
+            // Resume sending chunks
+            sendChunks();
+            return;
+          }
+          if (data.type === "transcription" && (data.text || data.transcript)) {
+            const text = data.text || data.transcript;
+            if (data.isFinal) {
+              lastFinalResultTime = Date.now();
+              const lines = transcriptContent.textContent.split("\n");
+              lines[lines.length - 1] = text;
+              lines.push("");
+              transcriptContent.textContent = lines.join("\n");
+              onFinalResultForComparison(text);
+            } else {
+              const lines = transcriptContent.textContent.split("\n");
+              lines[lines.length - 1] = text;
+              transcriptContent.textContent = lines.join("\n");
+            }
+            transcriptContent.scrollTop = transcriptContent.scrollHeight;
+          } else if (data.error) {
+            showError("Transcription error: " + data.error);
+          }
+        } catch {
+          if (event.data && typeof event.data === "string" && event.data.trim()) {
+            transcriptContent.textContent += event.data + " ";
+            transcriptContent.scrollTop = transcriptContent.scrollHeight;
+          }
+        }
+      };
+
+      ws.onerror = () => {
+        setConnectionStatus("error", "Error");
+      };
+
+      ws.onclose = () => {
+        if (!isStreaming || streamCancelled) return;
+        if (streamState && streamState.currentChunk < streamState.totalChunks) {
+          attemptReconnect();
+        }
+      };
+    }
+
+    function attemptReconnect() {
+      if (streamCancelled || !streamState) return;
+      if (reconnectAttempts >= MAX_RECONNECT_ATTEMPTS) {
+        showError(`Connection lost after ${MAX_RECONNECT_ATTEMPTS} reconnect attempts. ${streamState.currentChunk} of ${streamState.totalChunks} chunks sent.`);
+        finishStreaming();
+        return;
+      }
+
+      reconnectAttempts++;
+      const backoff = RECONNECT_BASE_DELAY * Math.pow(1.5, reconnectAttempts - 1);
+      setConnectionStatus("disconnected", `Reconnecting (${reconnectAttempts}/${MAX_RECONNECT_ATTEMPTS})...`);
+      updateProgress(streamState.currentChunk, streamState.totalChunks, `Connection lost - reconnecting in ${(backoff / 1000).toFixed(0)}s...`);
+
+      // If offline, wait for online event instead of blind retry
+      if (!navigator.onLine) {
+        updateProgress(streamState.currentChunk, streamState.totalChunks, "Offline - waiting for network...");
+        const onOnline = () => {
+          window.removeEventListener("online", onOnline);
+          if (!streamCancelled) {
+            updateProgress(streamState.currentChunk, streamState.totalChunks, "Network restored - reconnecting...");
+            setTimeout(() => connectAndStream(), 1000);
+          }
+        };
+        window.addEventListener("online", onOnline);
+        return;
+      }
+
+      setTimeout(() => {
+        if (!streamCancelled) connectAndStream();
+      }, backoff);
+    }
+
+    async function sendChunks() {
+      if (!streamState || !ws) return;
+      const { float32, chunkSize, totalChunks, delay } = streamState;
+
+      for (let i = streamState.currentChunk; i < totalChunks; i++) {
+        if (streamCancelled) break;
+        if (!ws || ws.readyState !== WebSocket.OPEN) {
+          // Connection lost mid-stream; onclose handler will trigger reconnect
+          return;
+        }
+
+        const start = i * chunkSize;
+        const end = Math.min(start + chunkSize, float32.length);
+        const chunk = float32.subarray(start, end);
+
+        const pcm16 = new Int16Array(chunk.length);
+        for (let j = 0; j < chunk.length; j++) {
+          const s = Math.max(-1, Math.min(1, chunk[j]));
+          pcm16[j] = s < 0 ? s * 0x8000 : s * 0x7fff;
+        }
+
+        ws.send(pcm16.buffer);
+        streamState.currentChunk = i + 1;
+        updateProgress(streamState.currentChunk, totalChunks, reconnectAttempts > 0 ? "Streaming (reconnected)..." : "Streaming...");
+
+        if (delay > 0 && i < totalChunks - 1) {
+          await sleep(delay);
+        }
+      }
+
+      if (!streamCancelled && streamState.currentChunk === totalChunks) {
+        updateProgress(totalChunks, totalChunks, "Complete - waiting for final transcription...");
+        const waitStart = Date.now();
+        while (Date.now() - waitStart < 10000) {
+          await sleep(500);
+          if (lastFinalResultTime > 0 && Date.now() - lastFinalResultTime > 3000) break;
+        }
+        updateProgress(totalChunks, totalChunks, "Done");
+        finishStreaming();
+      }
+    }
+
+    function stopStreaming() {
+      streamCancelled = true;
+      streamState = null;
+      if (ws) {
+        ws.close();
+        ws = null;
+      }
+      finishStreaming();
+      progressStatus.textContent = "Cancelled";
+    }
+
+    function finishStreaming() {
+      isStreaming = false;
+      streamState = null;
+      btnStream.disabled = !decodedBuffer;
+      btnStop.disabled = true;
+      if (ws) {
+        ws.close();
+        ws = null;
+      }
+      setConnectionStatus("idle", "Idle");
+    }
+
+    function updateProgress(current, total, status) {
+      const pct = total > 0 ? Math.round((current / total) * 100) : 0;
+      progressLabel.textContent = `${current} / ${total} chunks`;
+      progressPercent.textContent = `${pct}%`;
+      progressBar.style.width = `${pct}%`;
+      if (status) progressStatus.textContent = status;
+    }
+
+    function sleep(ms) {
+      return new Promise((r) => setTimeout(r, ms));
+    }
+
+    // ---- Helpers ----
+    function setConnectionStatus(state, label) {
+      const colors = { idle: "bg-gray-300", connected: "bg-green-500", disconnected: "bg-yellow-400", error: "bg-red-500" };
+      const textColors = { idle: "text-gray-400", connected: "text-green-600", disconnected: "text-yellow-600", error: "text-red-600" };
+      connectionStatus.innerHTML = `<span class="w-2.5 h-2.5 rounded-full ${colors[state] || colors.idle}"></span> <span class="${textColors[state] || textColors.idle}">${label}</span>`;
+    }
+
+    function copyTranscript() {
+      const text = transcriptContent.textContent.trim();
+      if (text) {
+        navigator.clipboard.writeText(text);
+      }
+    }
+
+    function showError(msg) {
+      errorBanner.textContent = msg;
+      errorBanner.classList.remove("hidden");
+    }
+
+    function hideError() {
+      errorBanner.classList.add("hidden");
+    }
+
+    // ---- Live Transcript Comparison ----
+    const refFileInput = document.getElementById("refFileInput");
+    const referenceTranscript = document.getElementById("referenceTranscript");
+
+    // Live comparison state
+    let refWords = [];          // normalized reference word list
+    let refCursor = 0;          // position in reference (how far we've matched)
+    let totalErrors = 0;        // running error count
+    let totalRefWordsMatched = 0; // running ref words compared
+    let totalSubs = 0;
+    let totalIns = 0;
+    let totalDel = 0;
+    let diffHtml = "";          // accumulated diff output
+
+    refFileInput.addEventListener("change", () => {
+      if (refFileInput.files.length > 0) {
+        const reader = new FileReader();
+        reader.onload = (e) => { referenceTranscript.value = e.target.result; };
+        reader.readAsText(refFileInput.files[0]);
+      }
+    });
+
+    function clearReference() {
+      referenceTranscript.value = "";
+      refFileInput.value = "";
+      resetComparisonState();
+      document.getElementById("comparisonResults").classList.add("hidden");
+    }
+
+    function resetComparisonState() {
+      refWords = [];
+      refCursor = 0;
+      totalErrors = 0;
+      totalRefWordsMatched = 0;
+      totalSubs = 0;
+      totalIns = 0;
+      totalDel = 0;
+      diffHtml = "";
+    }
+
+    // Initialize reference when streaming starts
+    function initLiveComparison() {
+      const refText = referenceTranscript.value.trim();
+      resetComparisonState();
+      if (!refText) return;
+      refWords = normalizeForWER(refText);
+      document.getElementById("comparisonResults").classList.remove("hidden");
+      updateComparisonUI();
+    }
+
+    // Called on each isFinal transcription result
+    function onFinalResultForComparison(text) {
+      if (refWords.length === 0) return;
+
+      const hypWords = normalizeForWER(text);
+      if (hypWords.length === 0) return;
+
+      // Find the best starting offset near refCursor by matching first few words
+      const searchStart = Math.max(0, refCursor - 3);
+      const searchEnd = Math.min(refWords.length, refCursor + hypWords.length + 10);
+      const searchRef = refWords.slice(searchStart, searchEnd);
+
+      let bestOffset = 0;
+      let bestMatches = -1;
+      const maxOffset = Math.min(15, Math.max(0, searchRef.length - hypWords.length + 5));
+      for (let off = 0; off <= maxOffset; off++) {
+        let matches = 0;
+        for (let k = 0; k < hypWords.length && (off + k) < searchRef.length; k++) {
+          if (searchRef[off + k] === hypWords[k]) matches++;
+        }
+        if (matches > bestMatches) {
+          bestMatches = matches;
+          bestOffset = off;
+        }
+      }
+
+      // Extract a reference segment the same length as hypothesis (no padding)
+      const refStart = searchStart + bestOffset;
+      const refEnd = Math.min(refWords.length, refStart + hypWords.length);
+      const refSegment = refWords.slice(refStart, refEnd);
+
+      // Compute WER for this segment
+      const result = computeWER(refSegment, hypWords);
+
+      // Update running totals
+      totalSubs += result.substitutions;
+      totalIns += result.insertions;
+      totalDel += result.deletions;
+      totalErrors += result.errors;
+      totalRefWordsMatched += result.refLen;
+
+      // Advance cursor to end of matched segment
+      refCursor = refEnd;
+
+      // Append to diff
+      for (const a of result.alignment) {
+        switch (a.type) {
+          case "match":
+            diffHtml += `<span class="text-gray-600">${a.ref} </span>`;
+            break;
+          case "sub":
+            diffHtml += `<span class="bg-yellow-100 text-yellow-800 px-0.5 rounded" title="Expected: ${a.ref}">${a.hyp} </span>`;
+            break;
+          case "ins":
+            diffHtml += `<span class="bg-red-100 text-red-800 px-0.5 rounded" title="Inserted">${a.hyp} </span>`;
+            break;
+          case "del":
+            diffHtml += `<span class="bg-blue-100 text-blue-800 line-through px-0.5 rounded" title="Deleted">${a.ref} </span>`;
+            break;
+        }
+      }
+      diffHtml += `<span class="text-gray-300">| </span>`;
+
+      updateComparisonUI();
+    }
+
+    function updateComparisonUI() {
+      const wer = totalRefWordsMatched > 0 ? totalErrors / totalRefWordsMatched : 0;
+      const werPct = (wer * 100).toFixed(1);
+      const accPct = (Math.max(0, 1 - wer) * 100).toFixed(1);
+      const coveragePct = refWords.length > 0 ? (refCursor / refWords.length * 100).toFixed(0) : "0";
+
+      document.getElementById("metricWER").textContent = werPct + "%";
+      document.getElementById("metricAccuracy").textContent = accPct + "%";
+      document.getElementById("metricCoverage").textContent = coveragePct + "%";
+      document.getElementById("metricSubs").textContent = totalSubs;
+      document.getElementById("metricInsDel").textContent = totalIns + " / " + totalDel;
+
+      const werEl = document.getElementById("metricWER");
+      werEl.className = "text-2xl font-bold " + (wer < 0.1 ? "text-green-600" : wer < 0.2 ? "text-yellow-600" : "text-red-600");
+
+      document.getElementById("diffOutput").innerHTML = diffHtml;
+    }
+
+    // Number words to digits mapping
+    const numberWords = {
+      zero: "0", one: "1", two: "2", three: "3", four: "4", five: "5",
+      six: "6", seven: "7", eight: "8", nine: "9", ten: "10", eleven: "11",
+      twelve: "12", thirteen: "13", fourteen: "14", fifteen: "15", sixteen: "16",
+      seventeen: "17", eighteen: "18", nineteen: "19", twenty: "20", thirty: "30",
+      forty: "40", fifty: "50", sixty: "60", seventy: "70", eighty: "80", ninety: "90",
+      hundred: "100", thousand: "1000",
+    };
+
+    // Title/abbreviation expansions
+    const abbreviations = {
+      dr: "doctor", mr: "mister", mrs: "missus", ms: "miss",
+      st: "saint", vs: "versus", approx: "approximately",
+      "ok": "okay", govt: "government", dept: "department",
+    };
+
+    // Normalize text: strip timestamps, speaker labels, expand abbreviations, lowercase
+    function normalizeForWER(text) {
+      return text
+        .replace(/\[\d{1,2}:\d{2}\]/g, "")
+        .replace(/^\s*[\w.\s]+?:\s*/gm, "")
+        .replace(/[^\w\s'-]/g, " ")
+        .replace(/\s+/g, " ")
+        .trim()
+        .toLowerCase()
+        .split(/\s+/)
+        .filter(w => w.length > 0)
+        .map(w => abbreviations[w] || w)
+        .map(w => numberWords[w] || w)
+        .map(w => w.replace(/^'|'$/g, ""))
+        .filter(w => w.length > 0);
+    }
+
+    // Compute WER using dynamic programming (Levenshtein on words)
+    function computeWER(refWords, hypWords) {
+      const n = refWords.length;
+      const m = hypWords.length;
+
+      const dp = Array.from({ length: n + 1 }, () => new Uint32Array(m + 1));
+      const ops = Array.from({ length: n + 1 }, () => new Uint8Array(m + 1));
+
+      for (let i = 0; i <= n; i++) { dp[i][0] = i; if (i > 0) ops[i][0] = 3; }
+      for (let j = 0; j <= m; j++) { dp[0][j] = j; if (j > 0) ops[0][j] = 2; }
+
+      for (let i = 1; i <= n; i++) {
+        for (let j = 1; j <= m; j++) {
+          const subCost = refWords[i - 1] === hypWords[j - 1] ? 0 : 1;
+          const sub = dp[i - 1][j - 1] + subCost;
+          const del = dp[i - 1][j] + 1;
+          const ins = dp[i][j - 1] + 1;
+
+          if (sub <= del && sub <= ins) {
+            dp[i][j] = sub;
+            ops[i][j] = subCost === 0 ? 0 : 1;
+          } else if (del <= ins) {
+            dp[i][j] = del;
+            ops[i][j] = 3;
+          } else {
+            dp[i][j] = ins;
+            ops[i][j] = 2;
+          }
+        }
+      }
+
+      const alignment = [];
+      let i = n, j = m;
+      while (i > 0 || j > 0) {
+        if (i > 0 && j > 0 && (ops[i][j] === 0 || ops[i][j] === 1)) {
+          alignment.unshift({ type: ops[i][j] === 0 ? "match" : "sub", ref: refWords[i - 1], hyp: hypWords[j - 1] });
+          i--; j--;
+        } else if (i > 0 && ops[i][j] === 3) {
+          alignment.unshift({ type: "del", ref: refWords[i - 1], hyp: null });
+          i--;
+        } else {
+          alignment.unshift({ type: "ins", ref: null, hyp: hypWords[j - 1] });
+          j--;
+        }
+      }
+
+      const substitutions = alignment.filter(a => a.type === "sub").length;
+      const insertions = alignment.filter(a => a.type === "ins").length;
+      const deletions = alignment.filter(a => a.type === "del").length;
+      const errors = substitutions + insertions + deletions;
+      const wer = n > 0 ? errors / n : 0;
+
+      return { wer, substitutions, insertions, deletions, errors, refLen: n, hypLen: m, alignment };
+    }
+
+    // ---- Start ----
+    init();
+  </script>
+</body>
+</html>

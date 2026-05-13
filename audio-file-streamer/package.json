@@ -1,0 +1,13 @@
+{
+  "name": "fownd-audio-file-streamer",
+  "version": "1.0.0",
+  "description": "Audio file streamer demo app using Fownd partner APIs",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "express": "^4.21.0",
+    "ws": "^8.18.0"
+  }
+}
