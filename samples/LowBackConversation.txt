@@ -1,0 +1,23 @@
+Subjective (Conversation)
+PT: Hi, I'm -----, your physical therapist. Can you tell me what brings you in today?
+Patient: I've been having sharp, shooting pain in my lower back that goes down my left leg into my foot. It started a little over two weeks ago.
+PT: Was there anything that triggered it? Any specific activity or injury?
+Patient: I think it started after I moved some heavy boxes at work. I felt a twinge in my back at the time but didn't think much of it. A few days later, the pain got worse.
+PT: Can you describe the pain—sharp, dull, constant?
+Patient: It's a sharp, stabbing pain that radiates from my lower back to my calf. I also feel tingling in my left foot, especially when I sit for too long.
+PT: On a scale from 0 to 10, how would you rate the pain at its worst?
+Patient: A 7 or 8 out of 10 when I'm sitting. It drops to a 2 or 3 if I'm standing or lying on my right side.
+PT: Any numbness or weakness?
+Patient: Yes, my calf feels weaker. I've also noticed I have trouble pushing off stairs with my left leg.
+PT: How is this affecting your daily activities?
+Patient: I work at a desk job, and I can't sit more than 30 minutes without needing to stand. I haven't been sleeping well either—lying on my back makes it worse.
+PT: Any problems with bowel or bladder function?
+Patient: No.
+PT: What's your home setup like? Are you able to get around okay?
+Patient: I live in a one-bedroom apartment with no stairs. I've been avoiding lifting or bending, and my partner has been helping with chores.
+PT: What have you tried to help the pain so far?
+Patient: Just over-the-counter ibuprofen, and I tried a heating pad. It helps a little.
+PT: Have you seen anyone else for this—like a physician or chiropractor?
+Patient: I saw my primary care doctor. He referred me here and mentioned it might be a disc issue.
+PT: What are your main goals for physical therapy?
+Patient: I want to sit comfortably at work again and be able to climb stairs without pain. Eventually, I want to get back to lifting weights.
