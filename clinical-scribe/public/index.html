@@ -246,7 +246,15 @@
     function stopRecording() {
       isRecording = false;
 
-      // Close WebSocket
+      // Send graceful stop before closing so the upstream gets to flush its
+      // last transcription final. A plain ws.close() leaves the upstream
+      // transcribe stream open until the proxy tears the WS down, and
+      // anything still buffered there is lost.
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        try {
+          ws.send(JSON.stringify({ action: "stop" }));
+        } catch (_) { /* socket already closed */ }
+      }
       if (ws) {
         ws.close();
         ws = null;

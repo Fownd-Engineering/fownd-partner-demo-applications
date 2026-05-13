@@ -452,13 +452,25 @@
       }
     }
 
-    function stopStreaming() {
-      streamCancelled = true;
-      streamState = null;
+    // Send {"action":"stop"} before closing the WS so the upstream transcribe
+    // service gets a chance to flush its last final. A plain ws.close() leaves
+    // anything still buffered upstream unfinalized.
+    function sendStopAndClose() {
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        try {
+          ws.send(JSON.stringify({ action: "stop" }));
+        } catch (_) { /* socket already closed */ }
+      }
       if (ws) {
         ws.close();
         ws = null;
       }
+    }
+
+    function stopStreaming() {
+      streamCancelled = true;
+      streamState = null;
+      sendStopAndClose();
       finishStreaming();
       progressStatus.textContent = "Cancelled";
     }
@@ -468,10 +480,7 @@
       streamState = null;
       btnStream.disabled = !decodedBuffer;
       btnStop.disabled = true;
-      if (ws) {
-        ws.close();
-        ws = null;
-      }
+      sendStopAndClose();
       setConnectionStatus("idle", "Idle");
     }
 
