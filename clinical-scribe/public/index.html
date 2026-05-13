@@ -98,6 +98,7 @@
     let finalizedText = "";
     let currentPartial = "";
     let previousPartialLength = 0;
+    let lastFinalResultTime = 0; // unix ms of last isFinal=true from upstream
     // ---- DOM refs ----
     const btnRecord = document.getElementById("btnRecord");
     const btnRecordText = document.getElementById("btnRecordText");
@@ -120,7 +121,7 @@
     // ---- Recording ----
     async function toggleRecording() {
       if (isRecording) {
-        stopRecording();
+        await stopRecording();
       } else {
         await startRecording();
       }
@@ -164,6 +165,7 @@
               // Strip old partial from end, preserving any user edits before it
               const base = transcriptEl.value.substring(0, transcriptEl.value.length - previousPartialLength);
               if (data.isFinal) {
+                lastFinalResultTime = Date.now();
                 finalizedText = base + text + " ";
                 currentPartial = "";
                 transcriptEl.value = finalizedText;
@@ -243,22 +245,33 @@
       }
     }
 
-    function stopRecording() {
-      isRecording = false;
-
-      // Send graceful stop before closing so the upstream gets to flush its
-      // last transcription final. A plain ws.close() leaves the upstream
-      // transcribe stream open until the proxy tears the WS down, and
-      // anything still buffered there is lost.
-      if (ws && ws.readyState === WebSocket.OPEN) {
+    // Send {"action":"stop"} so the upstream transcribe service flushes its
+    // last final, give it a brief grace window for that final to arrive over
+    // the WS, then close. A plain ws.close() drops the still-in-flight final.
+    async function gracefullyStopAndClose({ maxWaitMs = 2000, quietMs = 800 } = {}) {
+      if (!ws) return;
+      if (ws.readyState === WebSocket.OPEN) {
         try {
           ws.send(JSON.stringify({ action: "stop" }));
         } catch (_) { /* socket already closed */ }
+      }
+      const startedAt = Date.now();
+      while (Date.now() - startedAt < maxWaitMs) {
+        await new Promise((r) => setTimeout(r, 150));
+        if (lastFinalResultTime > 0 && Date.now() - lastFinalResultTime > quietMs) break;
       }
       if (ws) {
         ws.close();
         ws = null;
       }
+    }
+
+    async function stopRecording() {
+      isRecording = false;
+
+      // Send stop and wait briefly so the upstream can flush its last final
+      // before we tear down the WS.
+      await gracefullyStopAndClose();
 
       // Stop audio
       if (btnRecord._workletNode) {

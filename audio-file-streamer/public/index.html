@@ -442,24 +442,33 @@
 
       if (!streamCancelled && streamState.currentChunk === totalChunks) {
         updateProgress(totalChunks, totalChunks, "Complete - waiting for final transcription...");
-        const waitStart = Date.now();
-        while (Date.now() - waitStart < 10000) {
-          await sleep(500);
-          if (lastFinalResultTime > 0 && Date.now() - lastFinalResultTime > 3000) break;
-        }
+        // Send stop now so the upstream flushes; then wait for the last
+        // finals to land before closing. The previous version waited *before*
+        // sending stop, which meant the upstream had no reason to commit the
+        // final segment yet.
+        await gracefullyStopAndClose({ maxWaitMs: 5000, quietMs: 1500 });
         updateProgress(totalChunks, totalChunks, "Done");
         finishStreaming();
       }
     }
 
-    // Send {"action":"stop"} before closing the WS so the upstream transcribe
-    // service gets a chance to flush its last final. A plain ws.close() leaves
-    // anything still buffered upstream unfinalized.
-    function sendStopAndClose() {
-      if (ws && ws.readyState === WebSocket.OPEN) {
+    // Send {"action":"stop"} so the upstream transcribe service flushes its
+    // last final, give it a brief grace window for that final to arrive over
+    // the WS, then close. A plain ws.close() drops the still-in-flight final.
+    // The grace exits early once finals quiet down to avoid hanging the UI.
+    async function gracefullyStopAndClose({ maxWaitMs = 2000, quietMs = 800 } = {}) {
+      if (!ws) return;
+      if (ws.readyState === WebSocket.OPEN) {
         try {
           ws.send(JSON.stringify({ action: "stop" }));
         } catch (_) { /* socket already closed */ }
+      }
+      const startedAt = Date.now();
+      while (Date.now() - startedAt < maxWaitMs) {
+        await sleep(150);
+        // Exit early once the upstream has been quiet for `quietMs` after
+        // emitting at least one final.
+        if (lastFinalResultTime > 0 && Date.now() - lastFinalResultTime > quietMs) break;
       }
       if (ws) {
         ws.close();
@@ -467,10 +476,11 @@
       }
     }
 
-    function stopStreaming() {
+    async function stopStreaming() {
       streamCancelled = true;
       streamState = null;
-      sendStopAndClose();
+      // User-initiated cancel — keep the wait short so the UI feels responsive.
+      await gracefullyStopAndClose({ maxWaitMs: 1500, quietMs: 600 });
       finishStreaming();
       progressStatus.textContent = "Cancelled";
     }
@@ -480,7 +490,13 @@
       streamState = null;
       btnStream.disabled = !decodedBuffer;
       btnStop.disabled = true;
-      sendStopAndClose();
+      // gracefullyStopAndClose() is the normal exit path. This is defensive
+      // for edge cases like attemptReconnect() giving up where the WS was
+      // already broken.
+      if (ws) {
+        ws.close();
+        ws = null;
+      }
       setConnectionStatus("idle", "Idle");
     }
 
